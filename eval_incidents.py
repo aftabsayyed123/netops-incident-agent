@@ -1,0 +1,62 @@
+"""End-to-end evaluation over many simulated incidents (seeds × scenarios).
+
+Measures each stage separately, so a drop points to the stage that broke:
+detection, correlation (root device), agent diagnosis (root cause), runbook retrieval, remediation, resolution.
+python eval_incidents.py --seeds 10      (LLM_MODE=openai to evaluate the real agent)
+"""
+import argparse
+import json
+
+from langgraph.types import Command
+
+from netops.graph import build_graph, start
+from netops.simulator import SCENARIOS
+from netops.world import FIXES, build_world
+
+
+def evaluate(seeds: int) -> dict:
+    counts = {k: [0, 0] for k in ("detected", "no_false_alarm", "root_device", "root_cause", "runbook", "action", "resolved")}
+    delays = []
+
+    def score(name, ok):
+        counts[name][0] += int(ok)
+        counts[name][1] += 1
+
+    for seed in range(1, seeds + 1):
+        for key, scenario in SCENARIOS.items():
+            world = build_world(key, seed)
+            incidents = list(world.incidents.values())
+            if key == "quiet":
+                score("no_false_alarm", not incidents)
+                continue
+            score("detected", bool(incidents))
+            if not incidents:
+                continue
+            incident = incidents[0]
+            delays.append(incident.start_minute - scenario.start_minute)
+            score("root_device", incident.suspected_root == scenario.root_device)
+            graph = build_graph(world)
+            state = start(graph, world, incident.id)
+            if "__interrupt__" in state:
+                cfg = {"configurable": {"thread_id": f"{key}-{seed}-{incident.id}"}}
+                state = graph.invoke(Command(resume={"decision": "approve", "approver": "eval"}), cfg)
+            hypothesis = state.get("hypothesis") or {}
+            score("root_cause", hypothesis.get("root_cause") == scenario.cause)
+            score("runbook", hypothesis.get("runbook") == scenario.expected_runbook)
+            score("action", any(a["action"] == FIXES[scenario.cause] for a in state.get("actions", [])))
+            score("resolved", bool(state.get("resolved")))
+    result = {name: round(ok / total, 3) if total else None for name, (ok, total) in counts.items()}
+    result["mean_minutes_to_detect"] = round(sum(delays) / len(delays), 2) if delays else None
+    result["cases"] = seeds * len(SCENARIOS)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seeds", type=int, default=10)
+    parser.add_argument("--min", type=float, default=0.9, help="fail (exit 1) if any rate is below this")
+    args = parser.parse_args()
+    result = evaluate(args.seeds)
+    print(json.dumps(result, indent=2))
+    rates = [v for k, v in result.items() if k not in ("mean_minutes_to_detect", "cases") and v is not None]
+    raise SystemExit(0 if min(rates) >= args.min else 1)

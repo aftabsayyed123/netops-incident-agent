@@ -1,0 +1,12 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    ports: ["127.0.0.1:8004:8000"]
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9091:9090"]
+    restart: unless-stopped
