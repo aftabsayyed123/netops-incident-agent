@@ -233,7 +233,16 @@ def check_ready(env) -> list[str]:
 
 
 def check_tunnel() -> list[str]:
-    """Slack's Approve click travels through the cloudflared quick tunnel; a dead tunnel makes the click fail."""
+    """Slack's Approve click travels through a tunnel to this machine; a dead tunnel makes the click fail.
+    TUNNEL_URL (e.g. a localhost.run or ngrok address) is checked if set; otherwise cloudflared is looked up."""
+    if os.getenv("TUNNEL_URL"):
+        url = os.environ["TUNNEL_URL"].rstrip("/")
+        try:
+            httpx.get(f"{url}/health", timeout=8).raise_for_status()
+        except httpx.HTTPError:
+            return [f"the tunnel {url} does not answer"]
+        print(f"tunnel ok: {url}  (the Slack app's Request URL must be {url}/slack/actions)")
+        return []
     for port in range(20241, 20246):
         try:
             host = httpx.get(f"http://127.0.0.1:{port}/quicktunnel", timeout=2).json()["hostname"]
@@ -395,11 +404,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--setup", action="store_true", help="one-time: sign in to Slack and Jira")
     parser.add_argument("--pace", type=float, default=1.0)
+    parser.add_argument("--tunnel-url", help="public tunnel address if not cloudflared, e.g. https://abc.lhr.life")
     parser.add_argument("--slack-team", default=os.getenv("SLACK_TEAM_ID", ""),
                         help="Slack workspace id (T…), from the Slack web address app.slack.com/client/T…/")
     args = parser.parse_args()
     if not args.slack_team:
         raise SystemExit("Set SLACK_TEAM_ID in .env (the T… part of your Slack web address)")
+    if args.tunnel_url:
+        os.environ["TUNNEL_URL"] = args.tunnel_url
     if args.setup:
         return setup(args.slack_team)
     video = record(args.pace, args.slack_team)
