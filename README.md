@@ -2,6 +2,8 @@
 
 An AI operations assistant for a telecom network. It **detects** anomalies in device telemetry (Isolation Forest plus hard rules), **correlates** alarms into one incident with a topology-aware root-cause suspect, lets an **agent investigate** with read-only tools and runbook retrieval, puts the proposed fix to a human in **Slack**, then **executes** it, opens a **Jira** ticket and writes a **postmortem**. The same tools are exposed as an **MCP server**, so Claude Desktop or any MCP client can investigate too.
 
+**▶ [Watch the 1:46 demo video](docs/video/netops_demo.mp4)**: recorded on real runs, with captions.
+
 ```
 telemetry ─► detector (Isolation Forest per role + hard rules, 3-minute confirmation)
           ─► correlator (time window + topology + recent changes) ─► incident (severity, blast radius, evidence)
