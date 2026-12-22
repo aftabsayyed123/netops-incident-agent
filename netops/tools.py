@@ -42,8 +42,11 @@ def get_device_metrics(world: World, device: str, minutes: int = 15) -> dict:
     return {"device": device, "window_minutes": minutes, "metrics": out}
 
 
+MIN_CHANGE_LOOKBACK = 60        # faults often show up a while after the change; never look back less than an hour
+
+
 def get_recent_changes(world: World, device: str | None = None, minutes: int = 60) -> list[dict]:
-    since = world.now - max(1, min(int(minutes), 24 * 60))
+    since = world.now - max(MIN_CHANGE_LOOKBACK, min(int(minutes), 24 * 60))
     changes = [c for c in world.telemetry.changes if c["minute"] >= since]
     if device:
         device = _device(device)
@@ -125,9 +128,9 @@ OPENAI_TOOLS = [
                                       "parameters": {"type": "object", "properties": {"device": {"type": "string"}}, "required": ["device"]}}},
     {"type": "function", "function": {"name": "get_device_metrics", "description": "Recent metrics vs normal for a device.",
                                       "parameters": {"type": "object", "properties": {"device": {"type": "string"}, "minutes": {"type": "integer"}}, "required": ["device"]}}},
-    {"type": "function", "function": {"name": "get_recent_changes", "description": "Config changes on a device (and its parent) recently.",
+    {"type": "function", "function": {"name": "get_recent_changes", "description": "Config changes on a device and its parent. Looks back at least 60 minutes (default 60).",
                                       "parameters": {"type": "object", "properties": {"device": {"type": "string"}, "minutes": {"type": "integer"}}}}},
-    {"type": "function", "function": {"name": "search_runbooks", "description": "Search the runbooks by symptoms.",
+    {"type": "function", "function": {"name": "search_runbooks", "description": "Search the runbooks. Use the specific findings (e.g. 'MTU mismatch CRC errors after config change'), not metric names.",
                                       "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {"name": "run_diagnostic", "description": "Read-only check: ping, interface_status or cpu_top.",
                                       "parameters": {"type": "object", "properties": {"device": {"type": "string"}, "check": {"type": "string", "enum": list(DIAGNOSTICS)}}, "required": ["device", "check"]}}},

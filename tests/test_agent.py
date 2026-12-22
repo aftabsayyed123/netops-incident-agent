@@ -102,3 +102,12 @@ def test_hypothesis_parsing():
     assert parse_hypothesis('Here: {"root_cause": "bad_config", "device": "acc-1", "confidence": 0.9, "summary": "s"}').device == "acc-1"
     assert parse_hypothesis('{"root_cause": "aliens", "device": "x", "confidence": 1, "summary": "s"}') is None
     assert parse_hypothesis(None) is None
+
+
+def test_recent_changes_never_looks_back_less_than_an_hour():
+    """The real model once asked for 10 minutes and missed the change made 26 minutes earlier."""
+    from netops.tools import get_recent_changes
+    from netops.world import build_world
+    world = build_world("bad_push_acc1", 7)
+    changes = get_recent_changes(world, "acc-1", minutes=10)
+    assert [c["id"] for c in changes] == ["CHG-2041"]
