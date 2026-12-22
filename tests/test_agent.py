@@ -111,3 +111,13 @@ def test_recent_changes_never_looks_back_less_than_an_hour():
     world = build_world("bad_push_acc1", 7)
     changes = get_recent_changes(world, "acc-1", minutes=10)
     assert [c["id"] for c in changes] == ["CHG-2041"]
+
+
+def test_runbook_search_returns_whole_runbooks_with_remediation():
+    """The real model only saw a Symptoms section and skipped 'reroute_traffic first' for a fiber cut."""
+    from netops.world import build_world
+    world = build_world("fiber_cut_agg2", 1)
+    results = search_runbooks(world, "uplink down 100% packet loss loss of signal")
+    assert results[0]["runbook"] == "fiber-cut"
+    assert "## Remediate" in results[0]["text"] and "reroute_traffic" in results[0]["text"]
+    assert len({r["runbook"] for r in results}) == len(results) <= 2

@@ -17,7 +17,8 @@ Use the tools to confirm the root cause. Every tool result has an id like T3.
 Rules:
 - Start from the incident's suspected root device; check its metrics, recent changes and a relevant diagnostic.
 - Search the runbooks with the specific findings you observed (e.g. the diagnostic output), read the results, and
-  search again with better words if the top runbook does not match what you saw. Follow the matching runbook.
+  search again with better words if the top runbook does not match what you saw. Follow the matching runbook,
+  and propose EVERY step of its Remediate section, restoring service first (customers must not wait for a repair).
 - Propose only actions from this catalog, with exactly these args:
   reroute_traffic{device} · restart_process{device, process} · rollback_config{change_id} · dispatch_field_tech{site, reason}
 - Never claim something no tool showed you. Put the ids of the tool results you rely on in evidence.

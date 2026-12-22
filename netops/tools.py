@@ -55,9 +55,27 @@ def get_recent_changes(world: World, device: str | None = None, minutes: int = 6
 
 
 def search_runbooks(world: World, query: str) -> list[dict]:
+    """Best-matching runbooks, each returned WHOLE (symptoms, diagnose, remediate, close).
+
+    Returning only the best-matching section hid the Remediate steps: the real model saw "Symptoms" of the
+    fiber-cut runbook, never "reroute_traffic first", and proposed only a field technician."""
     if len(query.strip()) < 3:
         raise ToolError("Query too short")
-    return [{k: r[k] for k in ("runbook", "section", "text", "score")} for r in _search_runbooks(query)]
+    results, seen = [], set()
+    for hit in _search_runbooks(query, limit=6):
+        if hit["runbook"] in seen:
+            continue
+        seen.add(hit["runbook"])
+        results.append({"runbook": hit["runbook"], "matched_section": hit["section"], "score": hit["score"],
+                        "text": _runbook_text(hit["runbook"])})
+        if len(results) == 2:
+            break
+    return results
+
+
+def _runbook_text(name: str) -> str:
+    from netops.rag import RUNBOOK_DIR
+    return (RUNBOOK_DIR / f"{name}.md").read_text(encoding="utf-8")
 
 
 DIAGNOSTICS = ("ping", "interface_status", "cpu_top")

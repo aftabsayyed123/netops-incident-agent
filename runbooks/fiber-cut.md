@@ -5,7 +5,7 @@ Packet loss at 100% on a device and every device below it; traffic drops to near
 1. Run interface_status on the suspected device and check the uplink for "down" with loss of signal.
 2. Confirm that the devices below it are all unreachable while the parent is healthy.
 ## Remediate
-1. reroute_traffic on the suspected device to move traffic to the protection path (low risk, reversible).
-2. dispatch_field_tech to the fiber route with the location of the failed span.
+1. reroute_traffic on the suspected device FIRST, to restore service over the protection path (medium risk, reversible). Needs approval.
+2. dispatch_field_tech to the fiber route with the location of the failed span (the permanent repair takes hours; customers must not wait for it).
 ## Close
 Verify packet loss returns below 1% on all affected sites, then open a ticket for the permanent repair.
