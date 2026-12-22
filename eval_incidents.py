@@ -14,7 +14,7 @@ from netops.simulator import SCENARIOS
 from netops.world import FIXES, build_world
 
 
-def evaluate(seeds: int) -> dict:
+def evaluate(seeds: int, details: list | None = None) -> dict:
     counts = {k: [0, 0] for k in ("detected", "no_false_alarm", "root_device", "root_cause", "runbook", "action", "resolved")}
     delays = []
 
@@ -45,6 +45,12 @@ def evaluate(seeds: int) -> dict:
             score("runbook", hypothesis.get("runbook") == scenario.expected_runbook)
             score("action", any(a["action"] == FIXES[scenario.cause] for a in state.get("actions", [])))
             score("resolved", bool(state.get("resolved")))
+            if details is not None:
+                details.append({"scenario": key, "seed": seed, "root_cause": hypothesis.get("root_cause"),
+                                "expected_fix": FIXES[scenario.cause],
+                                "proposed": [(p.get("action"), p.get("args")) for p in hypothesis.get("proposed_actions") or []],
+                                "allowed": [a["action"] for a in state.get("actions", [])],
+                                "notes": state.get("validation_notes") or [], "resolved": bool(state.get("resolved"))})
     result = {name: round(ok / total, 3) if total else None for name, (ok, total) in counts.items()}
     result["mean_minutes_to_detect"] = round(sum(delays) / len(delays), 2) if delays else None
     result["cases"] = seeds * len(SCENARIOS)
@@ -57,8 +63,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--min", type=float, default=0.9, help="fail (exit 1) if any rate is below this")
+    parser.add_argument("--details", action="store_true", help="print one line per incident (see which ones failed)")
     args = parser.parse_args()
-    result = evaluate(args.seeds)
+    cases = [] if args.details else None
+    result = evaluate(args.seeds, cases)
+    for case in cases or []:
+        mark = "OK  " if case["resolved"] else "MISS"
+        print(f"{mark} {case['scenario']:15} seed {case['seed']}  cause {case['root_cause']}  expected {case['expected_fix']}"
+              f"  proposed {case['proposed']}  allowed {case['allowed']}  notes {case['notes']}")
     print(json.dumps(result, indent=2))
     rates = [v for k, v in result.items() if k not in ("mean_minutes_to_detect", "cases") and v is not None]
     raise SystemExit(0 if min(rates) >= args.min else 1)
