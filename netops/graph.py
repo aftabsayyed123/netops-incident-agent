@@ -17,7 +17,7 @@ from netops import jira, slack
 from netops.investigator import investigate
 from netops.metrics import ACTIONS_TOTAL, APPROVALS
 from netops.report import postmortem
-from netops.tools import ACTIONS, validate_action
+from netops.tools import ACTIONS, RUNBOOK_ACTIONS, validate_action
 from netops.world import World, incident_dict
 
 MIN_CONFIDENCE = 0.5
@@ -63,8 +63,12 @@ def build_graph(world: World, checkpointer=None):
         if hypothesis["confidence"] < MIN_CONFIDENCE:
             notes.append("Confidence below threshold: no actions proposed, human investigates")
         else:
+            allowed = RUNBOOK_ACTIONS.get(hypothesis["runbook"]) if hypothesis["runbook"] else None
             for proposal in hypothesis["proposed_actions"]:
                 problem = validate_action(world, proposal)
+                if not problem and allowed is not None and proposal["action"] not in allowed:
+                    problem = (f"{proposal['action']} is not a remediation step of runbook {hypothesis['runbook']}; "
+                               "dropped (a human can still decide to do it)")
                 if problem:
                     notes.append(problem)
                 else:

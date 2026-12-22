@@ -120,6 +120,17 @@ ACTIONS = {
 }
 
 
+# What each runbook allows the agent to PROPOSE (its unconditional Remediate steps). Conditional steps such as
+# "If CPU stays high, reroute_traffic" are left to a human, because the real model proposed them every time.
+RUNBOOK_ACTIONS = {
+    "fiber-cut": {"reroute_traffic", "dispatch_field_tech"},
+    "high-cpu": {"restart_process"},
+    "bad-config": {"rollback_config"},
+    "overheating": {"dispatch_field_tech"},
+    "bgp-flap": set(),            # its fix (dampening / shutting a peer) is not in the catalog: humans only
+}
+
+
 def validate_action(world: World, proposal: dict) -> str | None:
     """Returns a problem description, or None if the proposal is well-formed and safe to put to a human."""
     name, args = proposal.get("action"), proposal.get("args") or {}

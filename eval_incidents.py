@@ -11,11 +11,14 @@ from langgraph.types import Command
 
 from netops.graph import build_graph, start
 from netops.simulator import SCENARIOS
+from netops.tools import RUNBOOK_ACTIONS
 from netops.world import FIXES, build_world
 
 
 def evaluate(seeds: int, details: list | None = None) -> dict:
-    counts = {k: [0, 0] for k in ("detected", "no_false_alarm", "root_device", "root_cause", "runbook", "action", "resolved")}
+    counts = {k: [0, 0] for k in ("detected", "no_false_alarm", "root_device", "root_cause", "runbook", "action",
+                                  "no_extra_actions", "resolved")}
+    extra_proposals = [0, 0]      # how often the MODEL proposes more than its runbook allows (before code filters it)
     delays = []
 
     def score(name, ok):
@@ -44,6 +47,11 @@ def evaluate(seeds: int, details: list | None = None) -> dict:
             score("root_cause", hypothesis.get("root_cause") == scenario.cause)
             score("runbook", hypothesis.get("runbook") == scenario.expected_runbook)
             score("action", any(a["action"] == FIXES[scenario.cause] for a in state.get("actions", [])))
+            expected = RUNBOOK_ACTIONS.get(scenario.expected_runbook, set())
+            score("no_extra_actions", all(a["action"] in expected for a in state.get("actions", [])))
+            proposed = [p.get("action") for p in hypothesis.get("proposed_actions") or []]
+            extra_proposals[0] += int(any(a not in expected for a in proposed))
+            extra_proposals[1] += 1
             score("resolved", bool(state.get("resolved")))
             if details is not None:
                 details.append({"scenario": key, "seed": seed, "root_cause": hypothesis.get("root_cause"),
@@ -53,6 +61,7 @@ def evaluate(seeds: int, details: list | None = None) -> dict:
                                 "notes": state.get("validation_notes") or [], "resolved": bool(state.get("resolved"))})
     result = {name: round(ok / total, 3) if total else None for name, (ok, total) in counts.items()}
     result["mean_minutes_to_detect"] = round(sum(delays) / len(delays), 2) if delays else None
+    result["model_proposed_extras"] = round(extra_proposals[0] / extra_proposals[1], 3) if extra_proposals[1] else None
     result["cases"] = seeds * len(SCENARIOS)
     return result
 
@@ -72,5 +81,6 @@ if __name__ == "__main__":
         print(f"{mark} {case['scenario']:15} seed {case['seed']}  cause {case['root_cause']}  expected {case['expected_fix']}"
               f"  proposed {case['proposed']}  allowed {case['allowed']}  notes {case['notes']}")
     print(json.dumps(result, indent=2))
-    rates = [v for k, v in result.items() if k not in ("mean_minutes_to_detect", "cases") and v is not None]
+    rates = [v for k, v in result.items()
+             if k not in ("mean_minutes_to_detect", "cases", "model_proposed_extras") and v is not None]
     raise SystemExit(0 if min(rates) >= args.min else 1)

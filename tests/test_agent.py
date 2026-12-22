@@ -173,3 +173,24 @@ def test_invalid_answer_gets_one_repair_then_a_recorded_reason(monkeypatch):
 def test_long_summary_is_trimmed_not_rejected():
     long = GOOD.replace('"summary": "s"', '"summary": "' + "x" * 900 + '"')
     assert len(parse_hypothesis(long).summary) == 600
+
+
+def test_actions_outside_the_runbook_are_dropped_by_code(monkeypatch):
+    """The real model proposed 'reroute the core' for a CPU runaway every time; only the runbook's restart may pass."""
+    from netops import graph as graph_module
+    from netops.world import build_world
+    from netops.investigator import Proposal
+
+    world = build_world("cpu_core1", 1)
+    incident = next(iter(world.incidents.values()))
+
+    def overeager(world_, incident_id):
+        from netops.investigator import fake_investigate
+        hypothesis, calls = fake_investigate(world_, incident_id)
+        hypothesis.proposed_actions.append(Proposal(action="reroute_traffic", args={"device": "core-1"}, why="just in case"))
+        return hypothesis, calls
+
+    monkeypatch.setattr(graph_module, "investigate", overeager)
+    state = graph_module.start(graph_module.build_graph(world), world, incident.id)
+    assert [a["action"] for a in state["actions"]] == ["restart_process"]
+    assert any("not a remediation step of runbook high-cpu" in n for n in state["validation_notes"])
