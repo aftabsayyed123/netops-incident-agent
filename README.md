@@ -2,7 +2,7 @@
 
 An AI operations assistant for a telecom network. It **detects** anomalies in device telemetry (Isolation Forest plus hard rules), **correlates** alarms into one incident with a topology-aware root-cause suspect, lets an **agent investigate** with read-only tools and runbook retrieval, puts the proposed fix to a human in **Slack**, then **executes** it, opens a **Jira** ticket and writes a **postmortem**. The same tools are exposed as an **MCP server**, so Claude Desktop or any MCP client can investigate too.
 
-**▶ [Watch the 1:46 demo video](docs/video/netops_demo.mp4)**: recorded on real runs, with captions.
+**▶ [Watch the 1:46 demo video](docs/video/netops_demo.mp4)** · [what it shows](#demo-video)
 
 ```
 telemetry ─► detector (Isolation Forest per role + hard rules, 3-minute confirmation)
@@ -16,6 +16,22 @@ telemetry ─► detector (Isolation Forest per role + hard rules, 3-minute conf
                                                                                                    └───────────────────────┘
                                                                                      ticket → report (postmortem)
 ```
+
+## Demo video
+
+**▶ [Watch it here (1:46)](docs/video/netops_demo.mp4)**: A simulated fiber cut handled end to end with a real GPT model, a real Slack approval and a real Jira ticket.
+
+| Time | What you see |
+| --- | --- |
+| 0:05 | A fiber is cut: 4 customer sites lose service |
+| 0:09 | ML detects the anomalies and the topology turns 7 alarms into one incident with a suspected root |
+| 0:13 | The GPT agent investigates with read-only tools only, so it can look but never change anything |
+| 0:34 | It concludes "fiber cut" and must cite its evidence; plain code checks every claim and drops actions outside the runbook |
+| 0:46 | P1 with risky actions: the workflow pauses and asks a human in Slack |
+| 0:52 | I approve; the click is signature-checked and the paused workflow resumes |
+| 0:58 | Traffic rerouted, technician dispatched, resolved, and the buttons are removed so nobody approves twice |
+| 1:14 | A Jira ticket (KAN-8) is opened with the diagnosis, evidence, priority and labels |
+| 1:23 | …and the postmortem is written for the team |
 
 ## What it demonstrates
 
