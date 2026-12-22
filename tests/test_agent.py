@@ -121,3 +121,55 @@ def test_runbook_search_returns_whole_runbooks_with_remediation():
     assert results[0]["runbook"] == "fiber-cut"
     assert "## Remediate" in results[0]["text"] and "reroute_traffic" in results[0]["text"]
     assert len({r["runbook"] for r in results}) == len(results) <= 2
+
+
+class ScriptedModel:
+    """Stands in for OpenAI: returns the scripted replies in order (tool calls or text)."""
+
+    def __init__(self, replies):
+        self.replies, self.requests = list(replies), []
+        self.chat = self.completions = self
+
+    def create(self, **kwargs):
+        self.requests.append(kwargs)
+        reply = self.replies.pop(0)
+        if isinstance(reply, str):
+            message = type("M", (), {"content": reply, "tool_calls": None})()
+        else:
+            calls = [type("TC", (), {"id": f"c{i}", "function": type("F", (), {"name": name, "arguments": args})()})()
+                     for i, (name, args) in enumerate(reply)]
+            message = type("M", (), {"content": None, "tool_calls": calls})()
+        return type("R", (), {"choices": [type("C", (), {"message": message})()]})()
+
+
+GOOD = '{"root_cause": "bad_config", "device": "acc-1", "confidence": 0.9, "summary": "s", "evidence": ["T1"]}'
+
+
+def _run_scripted(monkeypatch, replies):
+    from netops import investigator
+    from netops.world import build_world
+    model = ScriptedModel(replies)
+    monkeypatch.setattr(investigator, "llm_mode", lambda: "openai")
+    monkeypatch.setattr(investigator, "get_client", lambda: model)
+    world = build_world("bad_push_acc1", 7)
+    return investigator.investigate(world, "INC-0001"), model
+
+
+def test_agent_that_runs_out_of_steps_still_gives_a_verdict(monkeypatch):
+    from netops.investigator import MAX_STEPS
+    looping = [[("get_topology", '{"device": "acc-1"}')]] * MAX_STEPS
+    (hypothesis, calls), model = _run_scripted(monkeypatch, looping + [GOOD])
+    assert hypothesis.root_cause == "bad_config" and len(calls) == MAX_STEPS
+    assert model.requests[-1]["tool_choice"] == "none"          # the final request may not call tools
+
+
+def test_invalid_answer_gets_one_repair_then_a_recorded_reason(monkeypatch):
+    (hypothesis, _), model = _run_scripted(monkeypatch, ["I think it's the config", GOOD])
+    assert hypothesis.device == "acc-1" and "not valid (not JSON)" in model.requests[-1]["messages"][-1]["content"]
+    (hypothesis, calls), _ = _run_scripted(monkeypatch, ['{"root_cause": "aliens"}', "still nothing"])
+    assert hypothesis is None and calls[-1]["tool"] == "_failure" and calls[-1]["result"]["error"] == "not JSON"
+
+
+def test_long_summary_is_trimmed_not_rejected():
+    long = GOOD.replace('"summary": "s"', '"summary": "' + "x" * 900 + '"')
+    assert len(parse_hypothesis(long).summary) == 600

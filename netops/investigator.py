@@ -2,9 +2,9 @@
 the tool calls it is based on. It can PROPOSE remediation; it can never execute it."""
 import json
 import os
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from netops.llm import get_client, llm_mode
 from netops.tools import OPENAI_TOOLS, READ_TOOLS, ToolError
@@ -17,8 +17,10 @@ Use the tools to confirm the root cause. Every tool result has an id like T3.
 Rules:
 - Start from the incident's suspected root device; check its metrics, recent changes and a relevant diagnostic.
 - Search the runbooks with the specific findings you observed (e.g. the diagnostic output), read the results, and
-  search again with better words if the top runbook does not match what you saw. Follow the matching runbook,
-  and propose EVERY step of its Remediate section, restoring service first (customers must not wait for a repair).
+  search again with better words if the top runbook does not match what you saw. Follow the matching runbook:
+  propose its Remediate steps that map to a catalog action, restoring service first (customers must not wait for a
+  repair). Skip steps that start with "If ..." unless a tool result shows that condition. Never substitute a
+  different action for a step the catalog does not cover. "site" and "device" args are device names (e.g. agg-2).
 - Propose only actions from this catalog, with exactly these args:
   reroute_traffic{device} · restart_process{device, process} · rollback_config{change_id} · dispatch_field_tech{site, reason}
 - Never claim something no tool showed you. Put the ids of the tool results you rely on in evidence.
@@ -29,17 +31,21 @@ When done, reply with ONLY JSON:
  "proposed_actions": [{"action": "...", "args": {...}, "why": "<short>"}]}"""
 
 
+def _trim(limit: int):
+    return lambda value: value[:limit] if isinstance(value, str) else value
+
+
 class Proposal(BaseModel):
     action: str
     args: dict
-    why: str = Field(default="", max_length=300)
+    why: Annotated[str, BeforeValidator(_trim(300))] = ""
 
 
 class Hypothesis(BaseModel):
     root_cause: Literal["fiber_cut", "cpu_runaway", "overheating", "bad_config", "unknown"]
     device: str
     confidence: float = Field(ge=0, le=1)
-    summary: str = Field(max_length=600)
+    summary: Annotated[str, BeforeValidator(_trim(600))]
     evidence: list[str] = Field(default_factory=list, max_length=20)
     runbook: str | None = None
     proposed_actions: list[Proposal] = Field(default_factory=list, max_length=5)
@@ -102,19 +108,26 @@ def parse_hypothesis(raw: str | None) -> Hypothesis | None:
         return None
 
 
+FINAL_ANSWER = "Stop investigating. Reply now with ONLY the JSON hypothesis, based on the tool results you have."
+
+
 def investigate(world: World, incident_id: str) -> tuple[Hypothesis | None, list]:
+    """Returns (hypothesis or None, tool calls). When there is no hypothesis, the last entry of calls explains why
+    (tool "_failure"), so the validation step can tell a human what went wrong."""
     if llm_mode() == "fake":
         return fake_investigate(world, incident_id)
     calls: list = []
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": f"Investigate incident {incident_id}."}]
     client = get_client()
+    model = os.getenv("MODEL", "gpt-4o")
+    content = None
     for _ in range(MAX_STEPS):
-        response = client.chat.completions.create(model=os.getenv("MODEL", "gpt-4o"), temperature=0,
-                                                  messages=messages, tools=OPENAI_TOOLS)
-        message = response.choices[0].message
+        message = client.chat.completions.create(model=model, temperature=0, messages=messages,
+                                                 tools=OPENAI_TOOLS).choices[0].message
         if not message.tool_calls:
-            return parse_hypothesis(message.content), calls
+            content = message.content
+            break
         messages.append(message)
         for tool_call in message.tool_calls:
             try:
@@ -123,4 +136,29 @@ def investigate(world: World, incident_id: str) -> tuple[Hypothesis | None, list
                 args = {}
             result = call_tool(world, calls, tool_call.function.name, args)
             messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": json.dumps(result)})
-    return None, calls                          # ran out of steps: a human takes over
+    else:                                       # step limit reached: ask for a verdict on what it has, no more tools
+        messages.append({"role": "user", "content": FINAL_ANSWER})
+        content = client.chat.completions.create(model=model, temperature=0, messages=messages, tools=OPENAI_TOOLS,
+                                                 tool_choice="none").choices[0].message.content
+    hypothesis, problem = parse_with_reason(content)
+    if hypothesis is None:                      # one repair attempt, telling the model exactly what was wrong
+        messages += [{"role": "assistant", "content": content or ""},
+                     {"role": "user", "content": f"That answer was not valid ({problem}). Reply with ONLY the JSON."}]
+        content = client.chat.completions.create(model=model, temperature=0, messages=messages, tools=OPENAI_TOOLS,
+                                                 tool_choice="none").choices[0].message.content
+        hypothesis, problem = parse_with_reason(content)
+    if hypothesis is None:
+        calls.append({"id": "-", "tool": "_failure", "args": {}, "result": {"error": problem}})
+    return hypothesis, calls
+
+
+def parse_with_reason(raw: str | None) -> tuple[Hypothesis | None, str | None]:
+    if not raw:
+        return None, "empty answer"
+    start, end = raw.find("{"), raw.rfind("}")
+    try:
+        return Hypothesis.model_validate(json.loads(raw[start:end + 1])), None
+    except json.JSONDecodeError:
+        return None, "not JSON"
+    except (ValidationError, ValueError) as error:
+        return None, f"invalid fields: {str(error).splitlines()[0][:200]}"

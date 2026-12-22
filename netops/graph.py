@@ -47,7 +47,9 @@ def build_graph(world: World, checkpointer=None):
         hypothesis = state.get("hypothesis")
         notes, actions = [], []
         if hypothesis is None:
-            return {"actions": [], "validation_notes": ["Agent gave no usable hypothesis"], "trace": ["validate"]}
+            reason = next((c["result"]["error"] for c in state.get("calls", []) if c["tool"] == "_failure"), None)
+            note = "Agent gave no usable hypothesis" + (f" ({reason})" if reason else "") + "; a human investigates"
+            return {"actions": [], "validation_notes": [note], "trace": ["validate"]}
         call_ids = {c["id"] for c in state["calls"]}
         missing = [e for e in hypothesis["evidence"] if e not in call_ids]
         searched = {r["runbook"] for c in state["calls"] if c["tool"] == "search_runbooks" and isinstance(c["result"], list)
