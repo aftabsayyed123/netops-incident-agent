@@ -46,6 +46,7 @@ telemetry ─► detector (Isolation Forest per role + hard rules, 3-minute conf
 python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 python -m pytest -q                         # 36 tests, offline
 python eval_incidents.py --seeds 10         # stage-by-stage scores
+python run_incident.py                      # watch one incident: tool calls, validation, your approval, postmortem
 
 export NETOPS_API_KEY=dev-key
 uvicorn netops.api:app --reload
