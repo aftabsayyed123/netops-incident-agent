@@ -4,3 +4,5 @@
 __pycache__/
 .pytest_cache/
 *.sqlite
+demo/output/
+demo/.chrome-profile/

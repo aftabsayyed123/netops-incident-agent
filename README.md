@@ -82,3 +82,14 @@ eval_incidents.py
 - The network and its faults are simulated. In production the tool functions would call Prometheus, NetBox and the devices (read-only show commands), behind the same signatures.
 - Execution is simulated; real remediation would go through your automation platform (Ansible/NSO) with its own change control.
 - Keyword retrieval works for 5 runbooks; for hundreds, use embeddings.
+
+## Demo video (automatic)
+`demo/record_demo.py` records the whole story with captions: a P1 fiber cut is detected and correlated → the GPT agent's
+read-only tool calls → code validation → the approval in Slack is clicked → the fix runs → the Jira ticket → the postmortem.
+Needs the agent, the tunnel (Slack Request URL pointing at it), Slack and Jira configured, and `SLACK_TEAM_ID` in `.env`.
+
+```bash
+pip install playwright imageio-ffmpeg
+python demo/record_demo.py --setup        # once: sign in to Slack and Jira in the window that opens
+python demo/record_demo.py --pace 1.3     # → demo/output/netops_demo.mp4 + timeline.txt (voice-over script)
+```

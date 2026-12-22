@@ -43,8 +43,10 @@ def config(incident_id: str) -> dict:
 
 
 def view(state: dict) -> dict:
+    calls = [{"id": c["id"], "tool": c["tool"], "args": c["args"]} for c in state.get("calls") or []]
     return {k: state.get(k) for k in ("incident", "hypothesis", "actions", "validation_notes", "decision",
-                                      "executed", "resolved", "ticket", "trace")} | {"awaiting_approval": "__interrupt__" in state}
+                                      "executed", "resolved", "ticket", "trace")} | {
+        "tool_calls": calls, "awaiting_approval": "__interrupt__" in state}
 
 
 class SimulateIn(BaseModel):
