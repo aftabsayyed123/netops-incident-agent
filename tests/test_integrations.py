@@ -113,3 +113,33 @@ def test_eval_harness_runs():
     from eval_incidents import evaluate
     result = evaluate(2)
     assert result["root_cause"] == 1.0 and result["no_false_alarm"] == 1.0
+
+
+def test_jira_without_priority_field_and_jira_outage(monkeypatch):
+    """Team-managed Jira projects reject 'priority'; a Jira outage must not break the workflow after the fix ran."""
+    import httpx
+    from netops import jira
+    monkeypatch.setenv("JIRA_BASE_URL", "https://example.atlassian.net")
+    monkeypatch.setenv("JIRA_PROJECT", "KAN")
+    monkeypatch.setenv("JIRA_EMAIL", "a@b.c")
+    monkeypatch.setenv("JIRA_API_TOKEN", "t")
+    sent = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        sent.append(body["fields"])
+        if "priority" in body["fields"]:
+            return httpx.Response(400, json={"errors": {"priority": "Field 'priority' cannot be set."}})
+        return httpx.Response(201, json={"key": "KAN-7"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert jira.create_issue("s", "d", "P1", client=client) == "KAN-7"
+    assert "priority" in sent[0] and "priority" not in sent[1] and "p1" in sent[1]["labels"]
+
+    from netops import graph as graph_module
+    from netops.world import build_world
+    monkeypatch.setattr(graph_module.jira, "create_issue", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")))
+    world = build_world("heat_site105", 1)
+    incident = next(iter(world.incidents.values()))
+    state = graph_module.start(graph_module.build_graph(world), world, incident.id)
+    assert state["resolved"] and state["ticket"].startswith("jira-failed") and state.get("report")

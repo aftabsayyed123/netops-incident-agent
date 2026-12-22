@@ -110,8 +110,11 @@ def build_graph(world: World, checkpointer=None):
         h = state.get("hypothesis") or {}
         status = "resolved" if state.get("resolved") else "needs engineer"
         summary = f"[{state['incident']['severity']}] {state['incident']['id']} {h.get('root_cause', 'unknown')} on {h.get('device', state['incident']['suspected_root'])} ({status})"
-        key = jira.create_issue(summary, h.get("summary", "") + "\n" + "\n".join(state["incident"]["evidence"]),
-                                state["incident"]["severity"])
+        try:
+            key = jira.create_issue(summary, h.get("summary", "") + "\n" + "\n".join(state["incident"]["evidence"]),
+                                    state["incident"]["severity"])
+        except Exception as error:      # the fix already ran: a Jira outage must not lose the record or the report
+            key = f"jira-failed ({type(error).__name__}); see postmortem"
         return {"ticket": key, "trace": ["ticket"]}
 
     def report_node(state: IncidentState) -> dict:

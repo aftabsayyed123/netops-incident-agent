@@ -23,7 +23,11 @@ def create_issue(summary: str, description: str, severity: str, client: httpx.Cl
         return key
     fields["project"] = {"key": os.environ["JIRA_PROJECT"]}
     client = client or httpx.Client(timeout=10)
-    response = client.post(f"{base}/rest/api/3/issue", json={"fields": fields},
-                           auth=(os.environ["JIRA_EMAIL"], os.environ["JIRA_API_TOKEN"]))
+    auth = (os.environ["JIRA_EMAIL"], os.environ["JIRA_API_TOKEN"])
+    response = client.post(f"{base}/rest/api/3/issue", json={"fields": fields}, auth=auth)
+    if response.status_code == 400 and "priority" in response.text:
+        # Team-managed projects often have no Priority field; the severity is still in the labels.
+        fields.pop("priority")
+        response = client.post(f"{base}/rest/api/3/issue", json={"fields": fields}, auth=auth)
     response.raise_for_status()
     return response.json()["key"]
