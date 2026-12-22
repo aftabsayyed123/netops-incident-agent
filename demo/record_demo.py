@@ -227,7 +227,28 @@ def check_ready(env) -> list[str]:
         httpx.get(f"{API}/health", timeout=3).raise_for_status()
     except httpx.HTTPError:
         problems.append(f"the agent is not running on {API} (uvicorn netops.api:app --port 8020)")
+        return problems
+    problems += check_tunnel()
     return problems
+
+
+def check_tunnel() -> list[str]:
+    """Slack's Approve click travels through the cloudflared quick tunnel; a dead tunnel makes the click fail."""
+    for port in range(20241, 20246):
+        try:
+            host = httpx.get(f"http://127.0.0.1:{port}/quicktunnel", timeout=2).json()["hostname"]
+            break
+        except (httpx.HTTPError, ValueError, KeyError):
+            continue
+    else:
+        return ["the cloudflared tunnel is not running (cloudflared tunnel --url http://localhost:8020)"]
+    try:
+        httpx.get(f"https://{host}/health", timeout=8).raise_for_status()
+    except httpx.HTTPError:
+        return [f"the tunnel https://{host} does not answer: restart cloudflared, wait a minute, and set the new "
+                "address + /slack/actions as the Slack app's Interactivity Request URL"]
+    print(f"tunnel ok: https://{host}  (the Slack app's Request URL must be https://{host}/slack/actions)")
+    return []
 
 
 def record(pace: float, slack_team: str) -> Path:
@@ -296,6 +317,7 @@ def record(pace: float, slack_team: str) -> Path:
             raise SystemExit("Slack wants a sign-in in the recording window: run  python demo/record_demo.py --setup")
         d.scene("P1 with risky actions: the workflow PAUSES and asks a human in Slack",
                 "Because it's a P1 with risky actions, the workflow pauses and asks a human in Slack.")
+        outcomes_before = page.get_by_text(re.compile(r"approved by")).count()
         approve = page.locator("button:has-text('Approve')").last
         approve.wait_for(timeout=30_000)
         approve.scroll_into_view_if_needed()
@@ -305,13 +327,25 @@ def record(pace: float, slack_team: str) -> Path:
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=25)
         d.wait(0.6)
         approve.click()
-        page.get_by_text(re.compile(r"approved by")).last.wait_for(timeout=60_000)
+        deadline = time.time() + 45
+        while page.get_by_text(re.compile(r"approved by")).count() <= outcomes_before:
+            if time.time() > deadline:
+                context.close()
+                raise SystemExit("Slack's Approve click did not reach the agent (Slack shows a warning sign next to "
+                                 "the buttons). Check the tunnel and the Slack Request URL, then record again.")
+            page.wait_for_timeout(500)
         d.wait(1.0)
         d.scene("Traffic rerouted, technician dispatched, resolved — and the buttons are gone",
                 "Traffic is rerouted, a technician is on the way, the incident is resolved, and the buttons are replaced so nobody approves twice.")
         d.wait(5.0)
 
-        report = httpx.get(f"{API}/incidents/{incident['id']}/report", headers=headers, timeout=30).text
+        report = ""
+        for _ in range(30):
+            response = httpx.get(f"{API}/incidents/{incident['id']}/report", headers=headers, timeout=30)
+            if response.status_code == 200:
+                report = response.text
+                break
+            time.sleep(1)
         ticket = (re.search(r"Ticket: (\S+)", report) or [None, None])[1]
         if ticket and env.get("JIRA_BASE_URL") and not ticket.startswith(("OPS-", "jira-failed")):
             d.goto(f"{env['JIRA_BASE_URL'].rstrip('/')}/browse/{ticket}", 6.0)
