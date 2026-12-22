@@ -69,8 +69,15 @@ def test_api_flow_with_slack_approval(client):
                                                                "Content-Type": "application/x-www-form-urlencoded"})
     assert bad.status_code == 401
     good = client.post("/slack/actions", content=body, headers={"X-Slack-Request-Timestamp": str(ts), "X-Slack-Signature": sign(body, ts),
-                                                                "Content-Type": "application/x-www-form-urlencoded"}).json()
-    assert good["resolved"] is True and good["decision"]["approver"] == "slack:noc-lead"
+                                                                "Content-Type": "application/x-www-form-urlencoded"})
+    assert good.status_code == 200 and good.content == b""          # acknowledged at once; work runs after
+    from netops import slack as slack_module
+    outcome = slack_module.OUTBOX[-1]
+    assert outcome["replace_original"] and "approved by slack:noc-lead" in outcome["blocks"][0]["text"]["text"]
+    assert "Resolved:* yes" in outcome["blocks"][0]["text"]["text"]
+    again = client.post("/slack/actions", content=body, headers={"X-Slack-Request-Timestamp": str(ts), "X-Slack-Signature": sign(body, ts),
+                                                                 "Content-Type": "application/x-www-form-urlencoded"})
+    assert again.status_code == 200 and "not waiting for approval" in slack_module.OUTBOX[-1]["blocks"][0]["text"]["text"]
     assert client.post(f"/incidents/{incident_id}/decision", json={"decision": "approve", "approver": "x"}, headers=KEY).status_code == 409
     report = client.get(f"/incidents/{incident_id}/report", headers=KEY).text
     assert report.startswith(f"# {incident_id}") and "Resolved" in report

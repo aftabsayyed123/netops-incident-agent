@@ -45,6 +45,28 @@ def post_message(text: str, blocks: list | None = None) -> str:
     return "slack"
 
 
+def outcome_blocks(incident_id: str, state: dict | None, approver: str, error: str | None = None) -> list[dict]:
+    """What replaces the buttons after a decision, so nobody clicks twice and the channel sees the result."""
+    if error:
+        text = f"*{incident_id}*: {error}"
+    else:
+        decision = (state.get("decision") or {}).get("decision", "?")
+        executed = ", ".join(e.get("action", "?") if isinstance(e, dict) else str(e) for e in state.get("executed") or []) or "nothing"
+        icon = "✅" if decision == "approve" else "🛑"
+        text = (f"{icon} *{incident_id}* {decision}d by {approver}\n*Executed:* {executed}\n"
+                f"*Resolved:* {'yes' if state.get('resolved') else 'no'} · *Ticket:* {state.get('ticket') or '–'}")
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
+
+
+def update_message(response_url: str | None, text: str, blocks: list) -> str:
+    """Replace the approval message via Slack's response_url (only ever a hooks.slack.com address)."""
+    if not response_url or not response_url.startswith("https://hooks.slack.com/"):
+        OUTBOX.append({"text": text, "blocks": blocks, "replace_original": True})
+        return "outbox"
+    httpx.post(response_url, timeout=5, json={"replace_original": True, "text": text, "blocks": blocks}).raise_for_status()
+    return "slack"
+
+
 def verify_signature(signing_secret: str, timestamp: str, body: bytes, signature: str, now: float | None = None) -> bool:
     """Slack signs every callback: v0=HMAC_SHA256(secret, "v0:{timestamp}:{body}"). Old timestamps are
     rejected so a captured request can't be replayed later."""

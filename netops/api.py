@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()          # .env: OpenAI key, NETOPS_API_KEY, Slack and Jira settings (tests force offline mode anyway)
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from langgraph.types import Command
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -109,8 +109,12 @@ def decide(incident_id: str, body: DecisionIn):
 
 
 @app.post("/slack/actions")
-async def slack_actions(request: Request):
-    """Slack interactivity callback. Authenticated by Slack's signature, not by our API key."""
+async def slack_actions(request: Request, background: BackgroundTasks):
+    """Slack interactivity callback, authenticated by Slack's signature (not our API key).
+
+    Slack wants an answer within 3 seconds, but executing the fix, opening the Jira ticket and writing the report
+    can take longer. So we acknowledge at once and do the work in the background, then replace the message's
+    buttons with the outcome (via response_url), which also stops anyone from clicking twice."""
     body = await request.body()
     secret = os.getenv("SLACK_SIGNING_SECRET", "")
     if not secret or not slack.verify_signature(secret, request.headers.get("X-Slack-Request-Timestamp", ""), body,
@@ -119,7 +123,18 @@ async def slack_actions(request: Request):
     payload = json.loads(parse_qs(body.decode())["payload"][0])
     choice = json.loads(payload["actions"][0]["value"])
     user = payload.get("user", {}).get("username") or payload.get("user", {}).get("id", "slack-user")
-    return resume(choice["incident_id"], {"decision": choice["decision"], "approver": f"slack:{user}"})
+    background.add_task(_decide_from_slack, choice["incident_id"], choice["decision"], f"slack:{user}",
+                        payload.get("response_url"))
+    return Response(status_code=200)
+
+
+def _decide_from_slack(incident_id: str, decision: str, approver: str, response_url: str | None) -> None:
+    try:
+        state = resume(incident_id, {"decision": decision, "approver": approver})
+        blocks = slack.outcome_blocks(incident_id, state, approver)
+    except HTTPException as error:
+        blocks = slack.outcome_blocks(incident_id, None, approver, error=str(error.detail))
+    slack.update_message(response_url, f"{incident_id}: {decision}", blocks)
 
 
 @app.get("/incidents/{incident_id}/report", response_class=PlainTextResponse, dependencies=[Depends(api_key)])
