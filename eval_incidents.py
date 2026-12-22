@@ -52,6 +52,8 @@ def evaluate(seeds: int) -> dict:
 
 
 if __name__ == "__main__":
+    from dotenv import load_dotenv
+    load_dotenv()
     parser = argparse.ArgumentParser()
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--min", type=float, default=0.9, help="fail (exit 1) if any rate is below this")

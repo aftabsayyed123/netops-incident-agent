@@ -3,6 +3,10 @@ import os
 import secrets
 from urllib.parse import parse_qs
 
+from dotenv import load_dotenv
+
+load_dotenv()          # .env: OpenAI key, NETOPS_API_KEY, Slack and Jira settings (tests force offline mode anyway)
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from langgraph.types import Command

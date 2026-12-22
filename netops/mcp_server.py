@@ -79,4 +79,6 @@ def create_server(world: World | None = None) -> MCPServer:
 
 
 if __name__ == "__main__":
+    from dotenv import load_dotenv
+    load_dotenv()
     create_server().run()          # stdio transport by default
