@@ -2,7 +2,7 @@
 
 An AI operations assistant for a telecom network. It **detects** anomalies in device telemetry (Isolation Forest plus hard rules), **correlates** alarms into one incident with a topology-aware root-cause suspect, lets an **agent investigate** with read-only tools and runbook retrieval, puts the proposed fix to a human in **Slack**, then **executes** it, opens a **Jira** ticket and writes a **postmortem**. The same tools are exposed as an **MCP server**, so Claude Desktop or any MCP client can investigate too.
 
-**▶ [Watch the 1:46 demo video](docs/video/netops_demo.mp4)** · [what it shows](#demo-video)
+**▶ [Watch the 1:46 demo video](#demo-video)**: it plays right here on this page
 
 ```
 telemetry ─► detector (Isolation Forest per role + hard rules, 3-minute confirmation)
@@ -19,7 +19,9 @@ telemetry ─► detector (Isolation Forest per role + hard rules, 3-minute conf
 
 ## Demo video
 
-**▶ [Watch it here (1:46)](docs/video/netops_demo.mp4)**: A simulated fiber cut handled end to end with a real GPT model, a real Slack approval and a real Jira ticket.
+https://github.com/user-attachments/assets/92fc8ca5-4741-4835-a3e7-08b33a2e81f5
+
+**What you see (1:46, [download the file](docs/video/netops_demo.mp4)):** A simulated fiber cut handled end to end with a real GPT model, a real Slack approval and a real Jira ticket.
 
 | Time | What you see |
 | --- | --- |
