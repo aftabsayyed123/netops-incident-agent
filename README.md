@@ -64,7 +64,7 @@ https://github.com/user-attachments/assets/92fc8ca5-4741-4835-a3e7-08b33a2e81f5
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-python -m pytest -q                         # 36 tests, offline
+python -m pytest -q                         # 43 tests, offline
 python eval_incidents.py --seeds 10         # stage-by-stage scores
 python run_incident.py                      # watch one incident: tool calls, validation, your approval, postmortem
 
